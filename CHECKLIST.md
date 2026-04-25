@@ -11,21 +11,21 @@
 
 ## Frontend (React + TypeScript + Tailwind)
 
-- [ ] **Setup:** Proyecto creado con Vite + TS y estructura de carpetas limpia.
-- [ ] **Componentes:** Uso de componentes funcionales y Props debidamente tipadas con interfaces.
-- [ ] **Estilos:** Interfaz construida con clases de utilidad de Tailwind CSS 4.
-- [ ] **Navegación:** Configuración de `react-router-dom` con al menos una ruta dinámica (ej. `/detalle/:id`).
-- [ ] **Estado Local:** Uso de `useState` para el manejo de formularios o UI interactiva.
+- [x] **Setup:** Proyecto creado con Vite + TS y estructura de carpetas limpia.
+- [x] **Componentes:** Uso de componentes funcionales y Props debidamente tipadas con interfaces.
+- [x] **Estilos:** Interfaz construida con clases de utilidad de Tailwind CSS 4.
+- [x] **Navegación:** Configuración de `react-router-dom` con al menos una ruta dinámica (ej. `/detalle/:id`).
+- [x] **Estado Local:** Uso de `useState` para el manejo de formularios o UI interactiva.
 
 ## Integración y Server State
 
-- [ ] **Lectura (useQuery):** Listados y detalles consumiendo datos reales de la API.
-- [ ] **Escritura (useMutation):** Formularios que envían datos al backend con éxito.
-- [ ] **Sincronización:** Uso de `invalidateQueries` para refrescar la UI automáticamente tras un cambio.
-- [ ] **Feedback:** Gestión visual de estados de "Cargando..." y "Error" en las peticiones.
+- [x] **Lectura (useQuery):** Listados y detalles consumiendo datos reales de la API.
+- [x] **Escritura (useMutation):** Formularios que envían datos al backend con éxito.
+- [x] **Sincronización:** Uso de `invalidateQueries` para refrescar la UI automáticamente tras un cambio.
+- [x] **Feedback:** Gestión visual de estados de "Cargando..." y "Error" en las peticiones.
 
 ## Video de Presentación
 
-- [ ] **Duración:** El video dura 15 minutos o menos.
-- [ ] **Audio/Video:** La voz es clara y la resolución de pantalla permite leer el código.
-- [ ] **Demo:** Se muestra el flujo completo desde la creación hasta la persistencia en la DB.
+- [x] **Duración:** El video dura 15 minutos o menos.
+- [x] **Audio/Video:** La voz es clara y la resolución de pantalla permite leer el código.
+- [x] **Demo:** Se muestra el flujo completo desde la creación hasta la persistencia en la DB.

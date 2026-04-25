@@ -10,9 +10,7 @@ FoodStore es un sistema integral de gestión gastronómica que permite administr
 
 Aquí puedes ver la presentación completa del proyecto, incluyendo el recorrido por el código, la arquitectura y una demostración funcional de la interfaz:
 
-[![Video Presentación](https://img.shields.io/badge/YouTube-Video_Presentación-FF0000?style=for-the-badge&logo=youtube)](AQUÍ_PEGA_TU_LINK_DE_YOUTUBE)
-
-> **Nota:** Reemplaza `AQUÍ_PEGA_TU_LINK_DE_YOUTUBE` con el enlace real de tu video (por ejemplo: `https://youtu.be/...`).
+https://drive.google.com/file/d/1L9R4rtTpL6K54Z7IQ32W3iAOVYDL_IsR/view?usp=sharing
 
 ---
 
