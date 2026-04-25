@@ -1,4 +1,4 @@
-# 🍔 FoodStore API & Dashboard
+# 🍔 FoodStore API
 
 Este proyecto es la resolución del **Parcial 1 de Programación 4** (Tecnicatura Universitaria en Programación a Distancia - UTN).
 
