@@ -8,6 +8,7 @@ from sqlmodel import Session
 
 from database import get_session
 from modules.ingrediente import service
+from modules.ingrediente.uow import IngredienteUnitOfWork
 from modules.ingrediente.schema import (
     IngredienteCreate,
     IngredienteRead,
@@ -16,40 +17,43 @@ from modules.ingrediente.schema import (
 
 router = APIRouter(prefix="/ingredientes", tags=["Ingredientes"])
 
-SessionDep = Annotated[Session, Depends(get_session)]
+def get_uow(session: Session = Depends(get_session)) -> IngredienteUnitOfWork:
+    return IngredienteUnitOfWork(session)
+
+UoWDep = Annotated[IngredienteUnitOfWork, Depends(get_uow)]
 
 
 @router.get("/", response_model=List[IngredienteRead])
 def list_ingredientes(
-    session: SessionDep,
+    uow: UoWDep,
     offset: Annotated[int, Query(ge=0)] = 0,
     limit: Annotated[int, Query(ge=1, le=100)] = 10,
     nombre: Annotated[Optional[str], Query(max_length=100)] = None,
 ):
     """Lista ingredientes con paginación y filtro por nombre."""
-    return service.get_all(session, offset, limit, nombre)
+    return service.get_all(uow, offset, limit, nombre)
 
 
 @router.get("/{ingrediente_id}", response_model=IngredienteRead)
 def get_ingrediente(
-    session: SessionDep,
+    uow: UoWDep,
     ingrediente_id: Annotated[int, Path(ge=1)],
 ):
     """Obtiene un ingrediente por ID."""
-    return service.get_by_id(session, ingrediente_id)
+    return service.get_by_id(uow, ingrediente_id)
 
 
 @router.post("/", response_model=IngredienteRead, status_code=status.HTTP_201_CREATED)
-def create_ingrediente(session: SessionDep, data: IngredienteCreate):
+def create_ingrediente(uow: UoWDep, data: IngredienteCreate):
     """Crea un nuevo ingrediente."""
-    return service.create(session, data)
+    return service.create(uow, data)
 
 
 @router.patch("/{ingrediente_id}", response_model=IngredienteRead)
 def update_ingrediente(
-    session: SessionDep,
+    uow: UoWDep,
     ingrediente_id: Annotated[int, Path(ge=1)],
     data: IngredienteUpdate,
 ):
     """Actualiza parcialmente un ingrediente."""
-    return service.update(session, ingrediente_id, data)
+    return service.update(uow, ingrediente_id, data)

@@ -10,9 +10,7 @@ from database import engine
 # Importar modelos para que SQLModel los registre
 from modules.categoria.model import Categoria
 from modules.ingrediente.model import Ingrediente
-from modules.producto.model import Producto
-from modules.producto_categoria.model import ProductoCategoria
-from modules.producto_ingrediente.model import ProductoIngrediente
+from modules.producto.model import Producto, ProductoCategoria, ProductoIngrediente
 
 def reset_database():
     print("Iniciando purgado de la base de datos (Drop All)...")

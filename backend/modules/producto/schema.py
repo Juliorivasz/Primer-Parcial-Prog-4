@@ -9,6 +9,16 @@ from datetime import datetime
 from sqlmodel import Field, SQLModel
 
 
+class CategoriaEnProductoCreate(SQLModel):
+    categoria_id: int
+    es_principal: bool = False
+
+
+class IngredienteEnProductoCreate(SQLModel):
+    ingrediente_id: int
+    es_removible: bool = False
+
+
 class ProductoBase(SQLModel):
     nombre: str = Field(min_length=2, max_length=150)
     descripcion: Optional[str] = Field(default=None)
@@ -20,7 +30,8 @@ class ProductoBase(SQLModel):
 
 class ProductoCreate(ProductoBase):
     """Se usa en POST /productos."""
-    pass
+    categorias: Optional[List[CategoriaEnProductoCreate]] = None
+    ingredientes: Optional[List[IngredienteEnProductoCreate]] = None
 
 
 class ProductoUpdate(SQLModel):
@@ -31,6 +42,8 @@ class ProductoUpdate(SQLModel):
     imagen_url: Optional[str] = Field(default=None)
     stock_cantidad: Optional[int] = Field(default=None, ge=0)
     disponible: Optional[bool] = None
+    categorias: Optional[List[CategoriaEnProductoCreate]] = None
+    ingredientes: Optional[List[IngredienteEnProductoCreate]] = None
 
 
 class ProductoRead(ProductoBase):

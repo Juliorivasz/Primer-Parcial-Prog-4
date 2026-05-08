@@ -9,7 +9,9 @@ from datetime import datetime
 from sqlmodel import Field, Relationship, SQLModel
 
 if TYPE_CHECKING:
-    from modules.producto_ingrediente.model import ProductoIngrediente
+    from modules.producto.model import ProductoIngrediente
+
+UNIDAD_MEDIDA_OPCIONES = ["kg", "g", "l", "ml", "unidad", "porción"]
 
 
 class Ingrediente(SQLModel, table=True):
@@ -19,6 +21,8 @@ class Ingrediente(SQLModel, table=True):
     nombre: str = Field(min_length=2, max_length=100, unique=True, index=True)
     descripcion: Optional[str] = Field(default=None)
     es_alergeno: bool = Field(default=False)
+    cantidad: float = Field(default=0.0, ge=0, description="Cantidad disponible en stock")
+    unidad_medida: str = Field(default="unidad", max_length=20, description="Unidad de medida (kg, g, l, ml, unidad, porción)")
 
     # Timestamps (sin deleted_at — esta entidad no tiene soft delete)
     created_at: Optional[datetime] = Field(default_factory=datetime.utcnow)

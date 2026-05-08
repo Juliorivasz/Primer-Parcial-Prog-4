@@ -1,13 +1,19 @@
 """
 Servicio de Producto.
 
-Incluye la lógica de la vista detallada con relaciones
-(categorías vía ProductoCategoria, ingredientes vía ProductoIngrediente).
+Toda operación que modifica datos se ejecuta dentro de un bloque `with uow:`
+garantizando atomicidad: si cualquier paso falla, el UnitOfWork hace rollback
+automático y ninguna modificación parcial queda guardada en la base de datos.
+
+Flujo de create/update:
+  1. Validar existencia del producto (update).
+  2. Persistir campos base del producto (flush — obtiene ID sin commitear).
+  3. Limpiar relaciones previas (update) y agregar las nuevas.
+  4. uow.commit() — un único commit final confirma TODO en una transacción.
 """
-from datetime import datetime
 from typing import List, Optional
 from fastapi import HTTPException, status
-from sqlmodel import Session, select
+from datetime import datetime
 
 from modules.producto.model import Producto
 from modules.producto.schema import (
@@ -17,33 +23,26 @@ from modules.producto.schema import (
     ProductoReadWithRelaciones,
     ProductoUpdate,
 )
-from modules.producto_categoria.model import ProductoCategoria
-from modules.producto_ingrediente.model import ProductoIngrediente
-from modules.categoria.model import Categoria
-from modules.ingrediente.model import Ingrediente
+from modules.producto.uow import ProductoUnitOfWork
 
+
+# ---------------------------------------------------------------------------
+# Lectura
+# ---------------------------------------------------------------------------
 
 def get_all(
-    session: Session,
+    uow: ProductoUnitOfWork,
     offset: int = 0,
     limit: int = 10,
     nombre: Optional[str] = None,
     disponible: Optional[bool] = None,
     include_inactivos: bool = False,
 ) -> List[Producto]:
-    statement = select(Producto)
-    if not include_inactivos:
-        statement = statement.where(Producto.deleted_at == None)
-    if nombre:
-        statement = statement.where(Producto.nombre.icontains(nombre))
-    if disponible is not None:
-        statement = statement.where(Producto.disponible == disponible)
-    statement = statement.offset(offset).limit(limit)
-    return list(session.exec(statement).all())
+    return uow.productos.get_all_filtered(offset, limit, nombre, disponible, include_inactivos)
 
 
-def get_by_id(session: Session, producto_id: int) -> Producto:
-    producto = session.get(Producto, producto_id)
+def get_by_id(uow: ProductoUnitOfWork, producto_id: int) -> Producto:
+    producto = uow.productos.get(producto_id)
     if not producto or producto.deleted_at is not None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -52,38 +51,16 @@ def get_by_id(session: Session, producto_id: int) -> Producto:
     return producto
 
 
-def get_by_id_with_relaciones(
-    session: Session, producto_id: int
-) -> ProductoReadWithRelaciones:
-    """
-    Vista detallada: trae producto con categorías (vía ProductoCategoria)
-    e ingredientes (vía ProductoIngrediente) usando JOINs explícitos.
-    """
-    producto = get_by_id(session, producto_id)
+def get_by_id_with_relaciones(uow: ProductoUnitOfWork, producto_id: int) -> ProductoReadWithRelaciones:
+    producto = get_by_id(uow, producto_id)
 
-    # JOIN ProductoCategoria + Categoria para obtener nombres y es_principal
-    stmt_cat = (
-        select(ProductoCategoria, Categoria)
-        .where(ProductoCategoria.producto_id == producto_id)
-        .join(Categoria, ProductoCategoria.categoria_id == Categoria.id)
-    )
-    cat_results = session.exec(stmt_cat).all()
+    cat_results = uow.productos.get_categorias_of_producto(producto_id)
     categorias = [
-        CategoriaEnProductoRead(
-            id=cat.id,
-            nombre=cat.nombre,
-            es_principal=pc.es_principal,
-        )
+        CategoriaEnProductoRead(id=cat.id, nombre=cat.nombre, es_principal=pc.es_principal)
         for pc, cat in cat_results
     ]
 
-    # JOIN ProductoIngrediente + Ingrediente para obtener nombres y flags
-    stmt_ing = (
-        select(ProductoIngrediente, Ingrediente)
-        .where(ProductoIngrediente.producto_id == producto_id)
-        .join(Ingrediente, ProductoIngrediente.ingrediente_id == Ingrediente.id)
-    )
-    ing_results = session.exec(stmt_ing).all()
+    ing_results = uow.productos.get_ingredientes_of_producto(producto_id)
     ingredientes = [
         IngredienteDetalleRead(
             ingrediente_id=pi.ingrediente_id,
@@ -110,50 +87,78 @@ def get_by_id_with_relaciones(
     )
 
 
-def create(session: Session, data: ProductoCreate) -> Producto:
-    producto = Producto.model_validate(data)
-    session.add(producto)
-    session.commit()
-    session.refresh(producto)
-    return producto
+# ---------------------------------------------------------------------------
+# Escritura — atomicidad garantizada por UnitOfWork
+# ---------------------------------------------------------------------------
 
-
-def update(
-    session: Session, producto_id: int, data: ProductoUpdate
-) -> Producto:
-    producto = get_by_id(session, producto_id)
-    update_data = data.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        setattr(producto, key, value)
-    producto.updated_at = datetime.utcnow()
-    session.add(producto)
-    session.commit()
-    session.refresh(producto)
-    return producto
-
-
-def toggle_estado(session: Session, producto_id: int) -> Producto:
+def create(uow: ProductoUnitOfWork, data: ProductoCreate) -> ProductoReadWithRelaciones:
     """
-    Alterna el estado de un producto.
-    Si está activo (deleted_at == None) → lo da de baja y marca no disponible.
-    Si está inactivo (deleted_at != None) → lo reactiva y marca disponible.
+    Crea un producto con sus relaciones en una sola transacción atómica.
+
+    Pasos dentro del bloque `with uow`:
+      1. Crear el producto base → flush() obtiene el ID sin commitear.
+      2. Insertar filas en producto_categoria y producto_ingrediente.
+      3. uow.commit() confirma todo junto. Si algo falla → rollback automático.
     """
-    producto = session.get(Producto, producto_id)
-    if not producto:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Producto con id {producto_id} no encontrado.",
-        )
+    with uow:
+        # 1. Producto base
+        producto_data = data.model_dump(exclude={"categorias", "ingredientes"}, exclude_unset=True)
+        producto = Producto(**producto_data)
+        uow.productos.create(producto)  # flush interno → genera producto.id
 
-    if producto.deleted_at is None:
-        producto.deleted_at = datetime.utcnow()
-        producto.disponible = False
-    else:
-        producto.deleted_at = None
-        producto.disponible = True
+        # 2. Relaciones
+        for cat in (data.categorias or []):
+            uow.productos.add_categoria(producto.id, cat.categoria_id, cat.es_principal)
 
-    producto.updated_at = datetime.utcnow()
-    session.add(producto)
-    session.commit()
-    session.refresh(producto)
+        for ing in (data.ingredientes or []):
+            uow.productos.add_ingrediente(producto.id, ing.ingrediente_id, ing.es_removible)
+
+        # El commit automático se realiza al salir del bloque `with uow`
+
+    # Lectura post-commit (sesión activa del contexto get_session)
+    return get_by_id_with_relaciones(uow, producto.id)
+
+
+def update(uow: ProductoUnitOfWork, producto_id: int, data: ProductoUpdate) -> ProductoReadWithRelaciones:
+    """
+    Actualiza un producto y sus relaciones en una sola transacción atómica.
+
+    Estrategia para relaciones: DELETE + INSERT completo (replace).
+    Esto garantiza que el estado final es exactamente el que el cliente envió,
+    sin necesidad de calcular diffs. Si la lista viene como `null` (no incluida
+    en el payload), las relaciones existentes se dejan intactas.
+    """
+    with uow:
+        # 1. Verificar existencia
+        producto = get_by_id(uow, producto_id)
+
+        # 2. Actualizar campos base del producto
+        update_data = data.model_dump(exclude={"categorias", "ingredientes"}, exclude_unset=True)
+        if update_data:
+            update_data["updated_at"] = datetime.utcnow()
+            uow.productos.update(producto, update_data)
+
+        # 3. Reemplazar categorías si el payload las incluye
+        if data.categorias is not None:
+            uow.productos.clear_categorias(producto_id)
+            for cat in data.categorias:
+                uow.productos.add_categoria(producto.id, cat.categoria_id, cat.es_principal)
+
+        # 4. Reemplazar ingredientes si el payload los incluye
+        if data.ingredientes is not None:
+            uow.productos.clear_ingredientes(producto_id)
+            for ing in data.ingredientes:
+                uow.productos.add_ingrediente(producto.id, ing.ingrediente_id, ing.es_removible)
+
+        # El commit automático se realiza al salir del bloque `with uow`
+
+    return get_by_id_with_relaciones(uow, producto_id)
+
+
+def toggle_estado(uow: ProductoUnitOfWork, producto_id: int) -> Producto:
+    """
+    Activa o desactiva (soft-delete) un producto en una transacción atómica.
+    """
+    with uow:
+        producto = uow.productos.toggle_status(producto_id)
     return producto

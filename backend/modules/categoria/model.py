@@ -10,7 +10,7 @@ from datetime import datetime
 from sqlmodel import Field, Relationship, SQLModel
 
 if TYPE_CHECKING:
-    from modules.producto_categoria.model import ProductoCategoria
+    from modules.producto.model import ProductoCategoria
 
 
 class Categoria(SQLModel, table=True):

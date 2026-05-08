@@ -18,13 +18,11 @@ def create_db_and_tables():
     """
     from modules.categoria.model import Categoria  # noqa: F401
     from modules.ingrediente.model import Ingrediente  # noqa: F401
-    from modules.producto.model import Producto  # noqa: F401
-    from modules.producto_ingrediente.model import ProductoIngrediente  # noqa: F401
-    from modules.producto_categoria.model import ProductoCategoria  # noqa: F401
+    from modules.producto.model import Producto, ProductoCategoria, ProductoIngrediente  # noqa: F401
 
     SQLModel.metadata.create_all(engine)
 
 
 def get_session():
-    with Session(engine) as session:
+    with Session(engine, expire_on_commit=False) as session:
         yield session

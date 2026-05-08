@@ -1,11 +1,13 @@
 import { useState, useMemo } from 'react';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getIngredientes, createIngrediente, updateIngrediente } from '../services/ingredienteService';
-import Button from '../components/ui/Button';
 import { DataTable } from '../components/ui/DataTable';
 import { GenericWizardForm, type FormFieldConfig } from '../components/forms/GenericWizardForm';
-import { useDebounce } from '../hooks/useDebounce';
-import { Search, X } from 'lucide-react';
+import PageHeader from '../components/ui/PageHeader';
+import FilterBar from '../components/ui/FilterBar';
+import QueryStateWrapper from '../components/ui/QueryStateWrapper';
+import StatusBadge from '../components/ui/StatusBadge';
+import StockBadge from '../components/ui/StockBadge';
 import type { IngredienteCreate } from '../types';
 import type { ColumnDef } from '@tanstack/react-table';
 
@@ -14,68 +16,31 @@ const IngredientesPage = () => {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [selectedItem, setSelectedItem] = useState<any>(null);
   const [modalMode, setModalMode] = useState<'create' | 'view' | 'edit'>('create');
-
-  // --- Filtros ---
   const [searchText, setSearchText] = useState('');
   const [alergenoFilter, setAlergenoFilter] = useState('');
-  const debouncedSearch = useDebounce(searchText, 300);
 
-  // Queries
   const { data: ingredientes, isLoading, isError } = useQuery({
-    queryKey: ['ingredientes', debouncedSearch],
-    queryFn: () => getIngredientes(debouncedSearch || undefined)
+    queryKey: ['ingredientes', searchText],
+    queryFn: () => getIngredientes(searchText || undefined),
   });
 
-  // Filtrado local
   const filteredData = useMemo(() => {
     if (!ingredientes) return [];
-    let result = ingredientes;
-
-    if (alergenoFilter === 'si') {
-      result = result.filter((i: any) => i.es_alergeno);
-    } else if (alergenoFilter === 'no') {
-      result = result.filter((i: any) => !i.es_alergeno);
-    }
-
-    return result;
+    if (alergenoFilter === 'si') return ingredientes.filter((i: any) => i.es_alergeno);
+    if (alergenoFilter === 'no') return ingredientes.filter((i: any) => !i.es_alergeno);
+    return ingredientes;
   }, [ingredientes, alergenoFilter]);
 
-  // Mutations
   const createMutation = useMutation({
     mutationFn: createIngrediente,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
-      setIsModalOpen(false);
-    },
+    onSuccess: () => { queryClient.invalidateQueries({ queryKey: ['ingredientes'] }); setIsModalOpen(false); },
   });
 
   const updateMutation = useMutation({
     mutationFn: updateIngrediente,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['ingredientes'] });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['ingredientes'] }),
   });
 
-  const handleOpenCreate = () => {
-    setSelectedItem(null);
-    setModalMode('create');
-    setIsModalOpen(true);
-  };
-
-  const handleRowClick = (row: any) => {
-    setSelectedItem(row);
-    setModalMode('view');
-    setIsModalOpen(true);
-  };
-
-  const resetFilters = () => {
-    setSearchText('');
-    setAlergenoFilter('');
-  };
-
-  const hasActiveFilters = searchText !== '' || alergenoFilter !== '';
-
-  // Columnas para TanStack Table
   const columns = useMemo<ColumnDef<any, any>[]>(() => [
     {
       accessorKey: 'nombre',
@@ -88,70 +53,53 @@ const IngredientesPage = () => {
       cell: (info) => <span className="text-text-muted">{info.getValue<string>() || '-'}</span>,
     },
     {
+      id: 'stock',
+      header: 'Stock',
+      cell: ({ row }) => (
+        <StockBadge cantidad={row.original.cantidad ?? 0} unidad={row.original.unidad_medida || 'unidad'} />
+      ),
+    },
+    {
       accessorKey: 'es_alergeno',
       header: 'Alérgeno',
-      cell: (info) => {
-        const isAlergeno = info.getValue<boolean>();
-        return isAlergeno
-          ? <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-warning/10 text-warning border border-warning/20">⚠️ Sí</span>
-          : <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-surface-2 text-text-muted border border-border">No</span>;
-      },
+      cell: (info) => <StatusBadge variant={info.getValue<boolean>() ? 'alergeno' : 'no-alergeno'} />,
     },
   ], []);
 
-  // Configuración de los campos del Wizard Modal
   const formFields: FormFieldConfig<IngredienteCreate>[] = [
-    { 
-      name: 'nombre', 
-      label: 'Nombre del Ingrediente', 
-      description: 'Identificador único del insumo.',
-      type: 'text', 
-      step: 0, 
-      required: true, 
-      placeholder: 'Ej: Harina' 
+    { name: 'nombre', label: 'Nombre del Ingrediente', description: 'Identificador único del insumo.', type: 'text', step: 0, required: true, placeholder: 'Ej: Harina' },
+    { name: 'descripcion', label: 'Descripción (Opcional)', description: 'Detalles adicionales, marca o proveedor.', type: 'textarea', step: 0, placeholder: 'Ej: Harina de trigo 000' },
+    { name: 'cantidad' as any, label: 'Cantidad en Stock', description: 'Cantidad disponible actualmente.', type: 'number', step: 0, required: true, placeholder: 'Ej: 5.5' },
+    {
+      name: 'unidad_medida' as any, label: 'Unidad de Medida', description: 'Unidad con la que se mide este ingrediente.', type: 'select', step: 0, required: true,
+      options: [
+        { value: 'kg', label: 'Kilogramo (kg)' }, { value: 'g', label: 'Gramo (g)' },
+        { value: 'l', label: 'Litro (l)' }, { value: 'ml', label: 'Mililitro (ml)' },
+        { value: 'unidad', label: 'Unidad' }, { value: 'porción', label: 'Porción' },
+      ],
     },
-    { 
-      name: 'descripcion', 
-      label: 'Descripción (Opcional)', 
-      description: 'Detalles adicionales, marca o proveedor.',
-      type: 'textarea', 
-      step: 0, 
-      placeholder: 'Ej: Harina de trigo 000' 
-    },
-    { 
-      name: 'es_alergeno' as any, 
-      label: '¿Es un alérgeno?', 
-      description: 'Marcar si este ingrediente puede causar reacciones alérgicas.',
-      type: 'checkbox', 
-      step: 0 
-    },
+    { name: 'es_alergeno' as any, label: '¿Es un alérgeno?', description: 'Marcar si este ingrediente puede causar reacciones alérgicas.', type: 'checkbox', step: 0 },
   ];
+
+  const closeModal = () => { setIsModalOpen(false); setSelectedItem(null); setModalMode('create'); };
 
   return (
     <div className="space-y-6">
-      <div className="flex justify-between items-center bg-surface p-6 rounded-2xl border border-border shadow-sm">
-        <div>
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-primary to-orange-400 bg-clip-text text-transparent">Ingredientes</h1>
-          <p className="text-text-muted mt-1">Catálogo de insumos del menú</p>
-        </div>
-        <Button onClick={handleOpenCreate} className="gap-2 bg-orange-500 hover:bg-orange-600 focus:ring-orange-500 shadow-orange-500/25">
-          <span className="text-xl">+</span> Nuevo Ingrediente
-        </Button>
-      </div>
+      <PageHeader
+        title="Ingredientes"
+        subtitle="Catálogo de insumos del menú"
+        gradient="from-primary to-orange-400"
+        newClassName="bg-orange-500 hover:bg-orange-600"
+        onNew={() => { setSelectedItem(null); setModalMode('create'); setIsModalOpen(true); }}
+        newLabel="Nuevo Ingrediente"
+      />
 
-      {/* Barra de Filtros */}
-      <div className="flex flex-wrap items-center gap-4 bg-surface p-4 rounded-2xl border border-border shadow-sm">
-        <div className="relative flex-1 min-w-[200px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-text-muted" />
-          <input
-            type="text"
-            placeholder="Buscar por nombre..."
-            value={searchText}
-            onChange={(e) => setSearchText(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 rounded-xl bg-surface-2 border border-border text-text text-sm placeholder:text-text-muted focus:outline-none focus:ring-2 focus:ring-primary/30 focus:border-primary transition-all"
-          />
-        </div>
-
+      <FilterBar
+        search={searchText}
+        onSearchChange={setSearchText}
+        hasActiveFilters={searchText !== '' || alergenoFilter !== ''}
+        onClear={() => { setSearchText(''); setAlergenoFilter(''); }}
+      >
         <select
           value={alergenoFilter}
           onChange={(e) => setAlergenoFilter(e.target.value)}
@@ -161,49 +109,29 @@ const IngredientesPage = () => {
           <option value="si">Solo Alérgenos</option>
           <option value="no">No Alérgenos</option>
         </select>
+      </FilterBar>
 
-        {hasActiveFilters && (
-          <button
-            onClick={resetFilters}
-            className="flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold text-text-muted hover:text-danger hover:bg-danger/10 border border-border transition-all"
-          >
-            <X className="w-3.5 h-3.5" /> Limpiar
-          </button>
-        )}
-      </div>
-
-      {isLoading ? (
-        <div className="flex justify-center py-20">
-          <div className="animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-primary"></div>
-        </div>
-      ) : isError ? (
-        <div className="bg-danger/10 border border-danger text-danger p-4 rounded-xl text-center">
-          Error al cargar los ingredientes.
-        </div>
-      ) : (
+      <QueryStateWrapper isLoading={isLoading} isError={isError} errorMsg="Error al cargar los ingredientes.">
         <DataTable
           columns={columns}
           data={filteredData}
-          onRowClick={handleRowClick}
+          onRowClick={(row) => { setSelectedItem(row); setModalMode('view'); setIsModalOpen(true); }}
         />
-      )}
+      </QueryStateWrapper>
 
-      {/* Formulario Wizard Genérico */}
       <GenericWizardForm<IngredienteCreate>
         isOpen={isModalOpen}
-        onClose={() => { setIsModalOpen(false); setSelectedItem(null); setModalMode('create'); }}
-        title={modalMode === 'create' ? "Crear Ingrediente" : selectedItem?.nombre || "Detalles"}
+        onClose={closeModal}
+        title={modalMode === 'create' ? 'Crear Ingrediente' : selectedItem?.nombre || 'Detalles'}
         stepNames={['Detalles del Ingrediente']}
         fields={formFields}
-        defaultValues={selectedItem || { nombre: '', descripcion: '', es_alergeno: false }}
+        defaultValues={selectedItem || { nombre: '', descripcion: '', es_alergeno: false, cantidad: 0, unidad_medida: 'unidad' }}
         isViewMode={modalMode === 'view'}
         onEnableEdit={() => setModalMode('edit')}
         onSubmit={async (values) => {
           if (modalMode === 'edit' && selectedItem) {
             await updateMutation.mutateAsync({ id: selectedItem.id, data: values });
-            setIsModalOpen(false);
-            setSelectedItem(null);
-            setModalMode('create');
+            closeModal();
           } else {
             await createMutation.mutateAsync(values);
           }

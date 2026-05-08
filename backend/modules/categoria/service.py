@@ -1,42 +1,26 @@
-"""
-Servicio de Categoría — lógica de negocio separada del router.
-"""
 from datetime import datetime
 from typing import List, Optional
 from fastapi import HTTPException, status
-from sqlalchemy.orm import selectinload
-from sqlmodel import Session, select
+from sqlmodel import select
 
 from modules.categoria.model import Categoria
-from modules.categoria.schema import CategoriaCreate, CategoriaUpdate
+from modules.categoria.schema import CategoriaCreate, CategoriaUpdate, ProductoEnCategoriaRead
+from modules.categoria.uow import CategoriaUnitOfWork
+from modules.producto.model import ProductoCategoria, Producto
 
 
 def get_all(
-    session: Session,
+    uow: CategoriaUnitOfWork,
     offset: int = 0,
     limit: int = 10,
     nombre: Optional[str] = None,
     include_inactivos: bool = False,
 ) -> List[Categoria]:
-    """Lista categorías con paginación y filtro opcional por nombre."""
-    statement = select(Categoria)
-
-    if not include_inactivos:
-        statement = statement.where(Categoria.deleted_at == None)
-
-    if nombre:
-        statement = statement.where(Categoria.nombre.icontains(nombre))
-
-    statement = statement.offset(offset).limit(limit)
-    return list(session.exec(statement).all())
+    return uow.categorias.get_all_filtered(offset, limit, nombre, None, include_inactivos)
 
 
-def get_by_id(session: Session, categoria_id: int) -> Categoria:
-    """
-    Obtiene una categoría por ID.
-    Lanza HTTPException 404 si no existe o está dada de baja.
-    """
-    categoria = session.get(Categoria, categoria_id)
+def get_by_id(uow: CategoriaUnitOfWork, categoria_id: int) -> Categoria:
+    categoria = uow.categorias.get(categoria_id)
     if not categoria or categoria.deleted_at is not None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -45,24 +29,17 @@ def get_by_id(session: Session, categoria_id: int) -> Categoria:
     return categoria
 
 
-def get_by_id_with_productos(session: Session, categoria_id: int) -> dict:
-    """
-    Obtiene una categoría con los productos vinculados vía ProductoCategoria.
-    """
-    from modules.producto_categoria.model import ProductoCategoria
-    from modules.producto.model import Producto
-    from modules.categoria.schema import ProductoEnCategoriaRead
+def get_by_id_with_productos(uow: CategoriaUnitOfWork, categoria_id: int) -> dict:
+    categoria = get_by_id(uow, categoria_id)
 
-    categoria = get_by_id(session, categoria_id)
-
-    # Obtener productos vinculados a esta categoría
     statement = (
         select(ProductoCategoria, Producto)
         .where(ProductoCategoria.categoria_id == categoria_id)
         .join(Producto, ProductoCategoria.producto_id == Producto.id)
         .where(Producto.deleted_at == None)
     )
-    results = session.exec(statement).all()
+    results = uow.session.exec(statement).all()
+    
     productos_vinculados = [
         ProductoEnCategoriaRead(
             id=prod.id,
@@ -86,48 +63,28 @@ def get_by_id_with_productos(session: Session, categoria_id: int) -> dict:
     }
 
 
-def create(session: Session, data: CategoriaCreate) -> Categoria:
-    """Crea y persiste una nueva categoría."""
-    categoria = Categoria.model_validate(data)
-    session.add(categoria)
-    session.commit()
-    session.refresh(categoria)
-    return categoria
+def create(uow: CategoriaUnitOfWork, data: CategoriaCreate) -> Categoria:
+    with uow:
+        categoria = Categoria.model_validate(data)
+        uow.categorias.create(categoria)
+        uow.session.flush() # Forzar generacion de ID
+        uow.session.refresh(categoria)
+        return categoria
 
 
-def update(session: Session, categoria_id: int, data: CategoriaUpdate) -> Categoria:
-    """Actualización parcial (PATCH): solo modifica los campos enviados."""
-    categoria = get_by_id(session, categoria_id)
-    update_data = data.model_dump(exclude_unset=True)
-    for key, value in update_data.items():
-        setattr(categoria, key, value)
-    categoria.updated_at = datetime.utcnow()
-    session.add(categoria)
-    session.commit()
-    session.refresh(categoria)
-    return categoria
+def update(uow: CategoriaUnitOfWork, categoria_id: int, data: CategoriaUpdate) -> Categoria:
+    with uow:
+        categoria = get_by_id(uow, categoria_id)
+        update_data = data.model_dump(exclude_unset=True)
+        uow.categorias.update(categoria, update_data)
+        uow.session.flush()
+        uow.session.refresh(categoria)
+        return categoria
 
 
-def toggle_estado(session: Session, categoria_id: int) -> Categoria:
-    """
-    Alterna el estado de una categoría.
-    Si está activa (deleted_at == None) → la da de baja.
-    Si está inactiva (deleted_at != None) → la reactiva.
-    """
-    categoria = session.get(Categoria, categoria_id)
-    if not categoria:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Categoría con id {categoria_id} no encontrada.",
-        )
-
-    if categoria.deleted_at is None:
-        categoria.deleted_at = datetime.utcnow()
-    else:
-        categoria.deleted_at = None
-
-    categoria.updated_at = datetime.utcnow()
-    session.add(categoria)
-    session.commit()
-    session.refresh(categoria)
-    return categoria
+def toggle_estado(uow: CategoriaUnitOfWork, categoria_id: int) -> Categoria:
+    with uow:
+        categoria = uow.categorias.toggle_status(categoria_id)
+        uow.session.flush()
+        uow.session.refresh(categoria)
+        return categoria
